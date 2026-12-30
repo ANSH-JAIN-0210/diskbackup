@@ -1,0 +1,27 @@
+name: Recovery tests
+on: [push, pull_request]
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v
+      - name: Restore a filesystem and PostgreSQL database
+        run: |
+          set -eu
+          mkdir source
+          echo test > source/file
+          python3 linuxbackup.py repo linux source > result
+          id=$(python3 -c 'import json; print(json.load(open("result"))["snapshot"])')
+          python3 linuxbackup.py repo restore "$id" restored
+          cmp source/file restored/file
+          sudo systemctl start postgresql
+          sudo -u postgres createuser -s "$USER"
+          createdb original
+          createdb recovered
+          psql original -c 'create table sample as select 42 as value'
+          python3 linuxbackup.py repo postgres original > result
+          id=$(python3 -c 'import json; print(json.load(open("result"))["snapshot"])')
+          python3 linuxbackup.py repo restore "$id" recovered
+          test "$(psql recovered -Atc 'select value from sample')" = 42
+
